@@ -1,36 +1,72 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Voucher Management System
 
-## Getting Started
+Digital journal vouchers for a trading company. Runs fully on your Mac — no cloud account required.
 
-First, run the development server:
+PostgreSQL is used instead of MongoDB because accounting needs unique journal numbers, balanced debit/credit totals, and transactions. MongoDB is simpler to start, but it is a poor fit for double-entry books.
+
+## Prerequisites
+
+- Node.js 20+
+- PostgreSQL 16 (already common via Homebrew)
+
+Create the database once:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+createdb vms
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Setup
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+cp .env.example .env
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Edit `.env` and set `DATABASE_URL` to your local user, for example:
 
-## Learn More
+```
+DATABASE_URL="postgresql://YOUR_MAC_USERNAME@localhost:5432/vms?schema=public"
+AUTH_SECRET="paste-output-of-openssl-rand-base64-32"
+AUTH_URL="http://localhost:3000"
+```
 
-To learn more about Next.js, take a look at the following resources:
+Then:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+npm install
+npx prisma migrate dev --name init
+npm run db:seed
+npm run dev
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Open [http://localhost:3000](http://localhost:3000).
 
-## Deploy on Vercel
+| Email | Role | Password |
+| --- | --- | --- |
+| admin@vms.local | Admin | password123 |
+| manager@vms.local | Manager | password123 |
+| accountant@vms.local | Accountant | password123 |
+| viewer@vms.local | Viewer | password123 |
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## What is included
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Digital journal / payment / receipt / contra vouchers
+- Auto journal numbers (`JV-000001`) with admin-editable prefix
+- Instant account autocomplete; new names are saved automatically
+- Debit must equal credit before save
+- Draft autosave, attachments, PDF with QR code
+- Approval workflow, activity log, role-based access
+- Dashboard, search, date filters, Excel/CSV export
+- Reports: daily, expenses, ledger, cash book, bank book, trial balance
+- QuickBooks-ready payload stored on each voucher (export status, date, txn id, retry)
+- Local AI helpers: OCR, account suggestions, smart narration, duplicate warnings, natural-language search, large-amount flags
+
+Optional: set `OPENAI_API_KEY` in `.env` to improve invoice OCR. Without it, Tesseract runs locally.
+
+Attachments are stored in `./uploads` (swap later for Azure Blob / OneDrive).
+
+## Keyboard shortcuts
+
+- `Ctrl+S` save
+- `Ctrl+P` print PDF (on a voucher)
+- `Ctrl+N` new voucher
+- `Ctrl+F` search
