@@ -42,6 +42,8 @@ export const voucherFormSchema = z
     date: z.string().min(1),
     type: z.enum(voucherTypes),
     referenceNumber: z.string().optional().nullable(),
+    folioNumber: z.string().optional().nullable(),
+    journalNumber: z.string().optional().nullable(),
     narration: z.string().optional().default(""),
     vendorName: z.string().optional().nullable(),
     entries: z.array(entrySchema).min(2, "At least two lines are required"),
@@ -77,6 +79,54 @@ export const loginSchema = z.object({
   password: z.string().min(4),
 });
 
+export const issuedDocTypes = ["INVOICE", "RECEIPT", "PAYMENT"] as const;
+
+export const issuedDocumentLineSchema = z.object({
+  description: z.string().optional().default(""),
+  quantity: z.coerce.number().min(0).default(0),
+  rate: z.coerce.number().min(0).default(0),
+  amount: z.coerce.number().min(0).default(0),
+});
+
+export const issuedDocumentSchema = z
+  .object({
+    id: z.string().optional(),
+    type: z.enum(issuedDocTypes),
+    number: z.string().optional().nullable(),
+    date: z.string().min(1),
+    partyName: z.string().min(1, "Name is required"),
+    partyAddress: z.string().optional().default(""),
+    partyPhone: z.string().optional().default(""),
+    reference: z.string().optional().nullable(),
+    narration: z.string().optional().default(""),
+    amount: z.coerce.number().min(0).default(0),
+    paymentMethod: z.string().optional().default(""),
+    lines: z.array(issuedDocumentLineSchema).optional().default([]),
+  })
+  .superRefine((data, ctx) => {
+    if ((data.type === "RECEIPT" || data.type === "PAYMENT") && data.amount <= 0) {
+      ctx.addIssue({
+        code: "custom",
+        message: data.type === "PAYMENT" ? "Enter the amount paid" : "Enter the amount received",
+        path: ["amount"],
+      });
+    }
+    if (data.type === "INVOICE") {
+      const filled = (data.lines ?? []).filter(
+        (line) => line.description.trim() && line.amount > 0,
+      );
+      if (!filled.length && data.amount <= 0) {
+        ctx.addIssue({
+          code: "custom",
+          message: "Add at least one invoice line",
+          path: ["lines"],
+        });
+      }
+    }
+  });
+
+export type IssuedDocumentInput = z.infer<typeof issuedDocumentSchema>;
+
 export const accountSchema = z.object({
   name: z.string().min(1),
   type: z.enum(["ASSET", "LIABILITY", "EQUITY", "INCOME", "EXPENSE"]),
@@ -86,7 +136,7 @@ export const accountSchema = z.object({
 });
 
 export const numberingSchema = z.object({
-  journalPrefix: z.string().min(1).max(8),
+  journalPrefix: z.string().max(8).optional().default(""),
   journalPadding: z.coerce.number().int().min(3).max(10),
   currency: z.string().min(3).max(3),
   largeAmountThreshold: z.coerce.number().min(0),

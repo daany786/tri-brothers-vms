@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { requirePermission } from "@/lib/session";
 import { peekNextJournalNumber, getSettings } from "@/lib/settings";
 import { VoucherEditor } from "@/components/vouchers/voucher-editor";
-import { toDateInputValue } from "@/lib/utils";
+import { localToday } from "@/lib/utils";
 
 export default async function NewVoucherPage() {
   const user = await requirePermission("voucher:create");
@@ -23,12 +23,13 @@ export default async function NewVoucherPage() {
       costCenters={costCenters}
       projects={projects}
       initial={{
-        date: toDateInputValue(new Date()),
+        date: localToday(),
         type: "JOURNAL",
         referenceNumber: "",
+        folioNumber: "",
         narration: "",
         vendorName: "",
-        status: "DRAFT",
+        status: "APPROVED",
         preparedBy: user.name,
         entries: [],
         attachments: [],

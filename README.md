@@ -64,6 +64,28 @@ Optional: set `OPENAI_API_KEY` in `.env` to improve invoice OCR. Without it, Tes
 
 Attachments are stored in `./uploads` (swap later for Azure Blob / OneDrive).
 
+## Windows copy for the accountant
+
+His PC gets its **own** data. It does not sync with this Mac.
+
+Download `VoucherSystem.zip` from the latest GitHub Release:
+
+https://github.com/daany786/tri-brothers-vms/releases/latest
+
+Unzip it, replace the old **VoucherSystem** program folder if one already exists, and double-click `Start-Voucher-System.bat`. Do **not** delete `%APPDATA%\TriBrothersVMS` if you want to keep existing vouchers.
+
+You must sign in every time the software is started. Trial balance can be downloaded as PDF or Excel from **Reports → Trial balance**.
+
+To rebuild the package from this Mac:
+
+```bash
+npm run package:windows
+```
+
+That creates `dist/VoucherSystem`. Instructions are also in `README.txt` inside that folder.
+
+His vouchers are saved in `%APPDATA%\TriBrothersVMS` and stay there after he closes the app.
+
 ## Keyboard shortcuts
 
 - `Ctrl+S` save

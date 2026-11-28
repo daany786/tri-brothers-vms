@@ -1,19 +1,12 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
+import { can } from "@/lib/rbac";
 import { listVouchers } from "@/lib/vouchers";
 import { getSettings } from "@/lib/settings";
-import { formatMoney } from "@/lib/utils";
-import { StatusBadge, typeLabel } from "@/components/status-badge";
+import { formatDate } from "@/lib/utils";
 import { VoucherFilters } from "@/components/vouchers/voucher-filters";
+import { VoucherTable } from "@/components/vouchers/voucher-table";
 import { Button } from "@/components/ui/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import type { VoucherStatus, VoucherType } from "@prisma/client";
 
 export default async function VouchersPage({
@@ -21,7 +14,7 @@ export default async function VouchersPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requireUser();
+  const user = await requireUser();
   const sp = await searchParams;
   const str = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
   const page = Number(str("page") ?? 1);
@@ -35,6 +28,13 @@ export default async function VouchersPage({
   });
   const settings = await getSettings();
   const pages = Math.max(1, Math.ceil(total / pageSize));
+  const query = new URLSearchParams(
+    Object.fromEntries(
+      ["q", "status", "type", "from", "to", "nl"]
+        .map((k) => [k, str(k)])
+        .filter((entry): entry is [string, string] => Boolean(entry[1])),
+    ),
+  ).toString();
 
   return (
     <div className="space-y-5">
@@ -55,57 +55,24 @@ export default async function VouchersPage({
         to={str("to")}
         nl={str("nl")}
       />
-      <div className="rounded-xl border bg-card">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Journal #</TableHead>
-              <TableHead>Date</TableHead>
-              <TableHead>Type</TableHead>
-              <TableHead>Narration</TableHead>
-              <TableHead className="text-right">Amount</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Prepared</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((v) => {
-              const amount = v.entries.reduce((s, e) => s + Number(e.debit), 0);
-              return (
-                <TableRow key={v.id}>
-                  <TableCell>
-                    <Link className="font-medium text-primary" href={`/vouchers/${v.id}`}>
-                      {v.journalNumber}
-                    </Link>
-                  </TableCell>
-                  <TableCell>{v.date.toISOString().slice(0, 10)}</TableCell>
-                  <TableCell>{typeLabel(v.type)}</TableCell>
-                  <TableCell className="max-w-sm truncate">{v.narration}</TableCell>
-                  <TableCell className="text-right">
-                    {formatMoney(amount, settings.currency)}
-                  </TableCell>
-                  <TableCell>
-                    <StatusBadge status={v.status} />
-                  </TableCell>
-                  <TableCell>{v.preparedBy.name}</TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
-      <div className="flex gap-2">
-        {page > 1 && (
-          <Button variant="outline" asChild>
-            <Link href={`/vouchers?page=${page - 1}`}>Previous</Link>
-          </Button>
-        )}
-        {page < pages && (
-          <Button variant="outline" asChild>
-            <Link href={`/vouchers?page=${page + 1}`}>Next</Link>
-          </Button>
-        )}
-      </div>
+      <VoucherTable
+        currency={settings.currency}
+        page={page}
+        pages={pages}
+        query={query}
+        canDelete={can(user.role, "voucher:edit")}
+        rows={rows.map((v) => ({
+          id: v.id,
+          journalNumber: v.journalNumber,
+          date: formatDate(v.date),
+          type: v.type,
+          narration: v.narration,
+          amount: v.entries.reduce((s, e) => s + Number(e.debit), 0),
+          status: v.status,
+          preparedBy: v.preparedBy.name,
+          exportStatus: v.exportStatus,
+        }))}
+      />
     </div>
   );
 }

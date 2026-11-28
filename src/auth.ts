@@ -3,6 +3,7 @@ import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db";
 import { loginSchema } from "@/lib/validators";
+import { getAuthBootId } from "@/lib/auth-boot";
 import type { Role } from "@prisma/client";
 
 declare module "next-auth" {
@@ -24,13 +25,14 @@ declare module "@auth/core/jwt" {
   interface JWT {
     role?: Role;
     uid?: string;
+    bootId?: string;
   }
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   secret: process.env.AUTH_SECRET,
   trustHost: true,
-  session: { strategy: "jwt" },
+  session: { strategy: "jwt", maxAge: 12 * 60 * 60 },
   pages: { signIn: "/login" },
   providers: [
     Credentials({
@@ -73,11 +75,23 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (user) {
         token.uid = user.id;
         token.role = user.role;
+        token.bootId = getAuthBootId();
+        return token;
+      }
+      if (token.bootId !== getAuthBootId()) {
+        return {};
       }
       return token;
     },
     session({ session, token }) {
-      session.user.id = token.uid ?? token.sub ?? "";
+      if (!token.uid || token.bootId !== getAuthBootId()) {
+        session.user.id = "";
+        session.user.name = "";
+        session.user.email = "";
+        session.user.role = "VIEWER";
+        return session;
+      }
+      session.user.id = token.uid;
       session.user.role = (token.role ?? "VIEWER") as Role;
       return session;
     },

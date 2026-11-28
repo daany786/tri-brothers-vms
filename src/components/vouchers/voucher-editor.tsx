@@ -22,6 +22,7 @@ import { formatNumber, roundMoney, toDateInputValue, toNumber } from "@/lib/util
 import type { VoucherStatus, VoucherType, Role } from "@prisma/client";
 import { can } from "@/lib/rbac";
 import { useVoucherDraft } from "@/stores/voucher-draft";
+import { pdfFileName, savePdfWithFolderMemory } from "@/components/vouchers/save-pdf";
 
 export type EditorEntry = {
   key: string;
@@ -52,6 +53,7 @@ type Props = {
     date: string;
     type: VoucherType;
     referenceNumber: string;
+    folioNumber: string;
     narration: string;
     vendorName: string;
     status: VoucherStatus;
@@ -81,9 +83,8 @@ function emptyEntry(): EditorEntry {
 }
 
 export function VoucherEditor({
-  mode,
   voucherId,
-  journalNumber,
+  journalNumber: initialJournalNumber,
   initial,
   costCenters,
   projects,
@@ -93,6 +94,8 @@ export function VoucherEditor({
 }: Props) {
   const router = useRouter();
   const [date, setDate] = useState(initial.date);
+  const [journalNumber, setJournalNumber] = useState(initialJournalNumber);
+  const [folioNumber, setFolioNumber] = useState(initial.folioNumber ?? "");
   const [type, setType] = useState<VoucherType>(initial.type);
   const [referenceNumber, setReferenceNumber] = useState(initial.referenceNumber);
   const [narration, setNarration] = useState(initial.narration);
@@ -106,14 +109,10 @@ export function VoucherEditor({
   const [status, setStatus] = useState(initial.status);
   const [id, setId] = useState(voucherId);
   const [saving, setSaving] = useState(false);
-  const [comment, setComment] = useState("");
   const [duplicates, setDuplicates] = useState<string[]>([]);
   const [ocrBusy, setOcrBusy] = useState(false);
   const dropRef = useRef<HTMLLabelElement>(null);
-  const canEdit =
-    status !== "POSTED" &&
-    (status !== "APPROVED" || can(role, "voucher:approve"));
-  const canApprove = can(role, "voucher:approve");
+  const canEdit = status !== "POSTED";
   const locked = !canEdit;
 
   const totals = useMemo(() => {
@@ -129,14 +128,15 @@ export function VoucherEditor({
   const balanced = Math.abs(totals.difference) < 0.009 && totals.debit > 0;
 
   const payload = useCallback(
-    (submitForApproval = false) => ({
+    () => ({
       id,
       date,
       type,
+      journalNumber,
+      folioNumber,
       referenceNumber,
       narration,
       vendorName,
-      submitForApproval,
       entries: entries.map((e) => ({
         accountId: e.accountId,
         accountName: e.accountName,
@@ -147,47 +147,39 @@ export function VoucherEditor({
         projectId: e.projectId || null,
       })),
     }),
-    [id, date, type, referenceNumber, narration, vendorName, entries],
+    [id, date, type, journalNumber, folioNumber, referenceNumber, narration, vendorName, entries],
   );
 
-  async function persist(submitForApproval = false, silent = false) {
-    if (!balanced && submitForApproval) {
-      toast.error("Debit and Credit totals must match.");
+  async function persist(silent = false) {
+    if (!balanced) {
+      if (!silent) toast.error("Debit and Credit totals must match.");
       return;
     }
-    if (!balanced && !silent) {
-      toast.error("Debit and Credit totals must match.");
-      return;
-    }
-    if (!balanced) return;
     setSaving(true);
     try {
+      const wasNew = !id;
       const res = await fetch("/api/vouchers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload(submitForApproval)),
+        body: JSON.stringify(payload()),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Save failed");
       setId(data.voucher.id);
+      setJournalNumber(data.voucher.journalNumber);
       setStatus(data.voucher.status);
       setDuplicates(data.duplicates ?? []);
       useVoucherDraft.getState().setDraft({ id: data.voucher.id, at: Date.now() });
       await uploadNewFiles(data.voucher.id);
       if (!silent) {
-        toast.success(
-          submitForApproval ? "Submitted for approval" : "Voucher saved",
-        );
+        toast.success("Voucher saved");
+        await downloadVoucherPdf(data.voucher.id, data.voucher.journalNumber);
       }
-      if (mode === "create") {
+      if (wasNew) {
         router.replace(`/vouchers/${data.voucher.id}/edit`);
       } else {
         router.refresh();
       }
-      localStorage.setItem(
-        "vms-draft",
-        JSON.stringify({ id: data.voucher.id, at: Date.now() }),
-      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Save failed");
     } finally {
@@ -210,9 +202,32 @@ export function VoucherEditor({
     );
   }
 
+  async function downloadVoucherPdf(voucherIdToUse: string, number: string) {
+    try {
+      const res = await fetch(
+        `/api/vouchers/${voucherIdToUse}/pdf?download=1&attachments=1`,
+      );
+      if (!res.ok) throw new Error("PDF failed");
+      const blob = await res.blob();
+      const fileName = pdfFileName(number);
+      const mode = await savePdfWithFolderMemory(blob, fileName);
+      if (mode === "folder") {
+        toast.success(`PDF saved as ${fileName}`);
+      } else if (mode === "blocked") {
+        toast.error(
+          "That folder cannot be used (it has system files). The PDF was downloaded instead — next time pick Desktop, Documents, or Downloads.",
+        );
+      } else {
+        toast.success(`PDF downloaded as ${fileName}`);
+      }
+    } catch (error) {
+      toast.error("Voucher saved, but the PDF could not be saved");
+    }
+  }
+
   useEffect(() => {
     function onSave() {
-      void persist(false);
+      void persist();
     }
     function onPrint() {
       if (id) window.open(`/api/vouchers/${id}/pdf`, "_blank");
@@ -229,25 +244,48 @@ export function VoucherEditor({
     if (locked || !balanced) return;
     const ms = Math.max(10, autosaveSeconds) * 1000;
     const t = setInterval(() => {
-      void persist(false, true);
+      void persist(true);
     }, ms);
     return () => clearInterval(t);
   }, [autosaveSeconds, balanced, locked, persist]);
 
   function updateEntry(key: string, patch: Partial<EditorEntry>) {
-    setEntries((rows) =>
-      rows.map((row) => {
+    setEntries((rows) => {
+      const next = rows.map((row) => {
         if (row.key !== key) return row;
-        const next = { ...row, ...patch };
+        const updated = { ...row, ...patch };
         if (patch.debit !== undefined && toNumber(patch.debit) > 0) {
-          next.credit = "";
+          updated.credit = "";
         }
         if (patch.credit !== undefined && toNumber(patch.credit) > 0) {
-          next.debit = "";
+          updated.debit = "";
         }
-        return next;
-      }),
+        return updated;
+      });
+      if (patch.debit === undefined) return next;
+      return autoFillCredit(next);
+    });
+  }
+
+  function autoFillCredit(rows: EditorEntry[]): EditorEntry[] {
+    const debitSum = roundMoney(rows.reduce((s, e) => s + toNumber(e.debit), 0));
+    const creditLines = rows.filter((e) => toNumber(e.debit) === 0);
+    if (!creditLines.length || debitSum <= 0) return rows;
+    const targetKey = creditLines[0].key;
+    const otherCredit = roundMoney(
+      creditLines
+        .filter((e) => e.key !== targetKey)
+        .reduce((s, e) => s + toNumber(e.credit), 0),
     );
+    const remaining = roundMoney(debitSum - otherCredit);
+    return rows.map((row) => {
+      if (row.key !== targetKey) return row;
+      return {
+        ...row,
+        debit: "",
+        credit: remaining > 0 ? String(remaining) : "",
+      };
+    });
   }
 
   function addFiles(files: FileList | File[]) {
@@ -328,29 +366,6 @@ export function VoucherEditor({
     toast.success(data.reason || "Suggestions applied");
   }
 
-  async function act(path: "approve" | "reject" | "post") {
-    if (!id) return;
-    const res = await fetch(`/api/vouchers/${id}/${path}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ comment }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      toast.error(data.error || "Action failed");
-      return;
-    }
-    toast.success(
-      path === "approve"
-        ? "Approval complete"
-        : path === "reject"
-          ? "Voucher rejected"
-          : "Marked as posted",
-    );
-    setStatus(data.status);
-    router.refresh();
-  }
-
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -365,34 +380,6 @@ export function VoucherEditor({
             Prepared by {initial.preparedBy}
             {initial.approvedBy ? ` · Approved by ${initial.approvedBy}` : ""}
           </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {id && (
-            <Button
-              variant="outline"
-              onClick={() => window.open(`/api/vouchers/${id}/pdf`, "_blank")}
-            >
-              <Printer className="h-4 w-4" />
-              Print / PDF
-            </Button>
-          )}
-          {canEdit && (
-            <>
-              <Button
-                variant="outline"
-                onClick={() => persist(false)}
-                disabled={!balanced || saving}
-              >
-                Save draft
-              </Button>
-              <Button
-                onClick={() => persist(true)}
-                disabled={!balanced || saving}
-              >
-                Submit for approval
-              </Button>
-            </>
-          )}
         </div>
       </div>
 
@@ -415,7 +402,29 @@ export function VoucherEditor({
         </div>
       ))}
 
-      <div className="grid gap-4 rounded-xl border bg-card p-4 shadow-sm md:grid-cols-4">
+      <div className="grid gap-4 rounded-xl border bg-card p-4 shadow-sm md:grid-cols-3">
+        <div>
+          <Label>Journal number</Label>
+          <Input
+            className="mt-1 font-mono"
+            value={journalNumber}
+            disabled={locked}
+            onChange={(e) => setJournalNumber(e.target.value)}
+          />
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Numbers only. The next voucher continues from this number.
+          </p>
+        </div>
+        <div>
+          <Label>Folio number</Label>
+          <Input
+            className="mt-1"
+            value={folioNumber}
+            disabled={locked}
+            onChange={(e) => setFolioNumber(e.target.value)}
+            placeholder="Optional"
+          />
+        </div>
         <div>
           <Label>Date</Label>
           <Input
@@ -459,7 +468,7 @@ export function VoucherEditor({
             placeholder="Optional"
           />
         </div>
-        <div className="md:col-span-4">
+        <div className="md:col-span-3">
           <div className="flex items-center justify-between">
             <Label>Narration</Label>
             <Button
@@ -483,20 +492,20 @@ export function VoucherEditor({
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
+      <div className="rounded-xl border bg-card shadow-sm">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <h2 className="text-sm font-semibold">Double-entry lines</h2>
           <Button
             size="sm"
             variant="outline"
             disabled={locked}
-            onClick={() => setEntries((e) => [...e, emptyEntry()])}
+            onClick={() => setEntries((e) => autoFillCredit([...e, emptyEntry()]))}
           >
             <Plus className="h-4 w-4" />
             Add line
           </Button>
         </div>
-        <div className="overflow-x-auto">
+        <div className="min-h-[22rem] overflow-visible p-1">
           <table className="w-full text-sm">
             <thead className="bg-muted/60 text-xs text-muted-foreground">
               <tr>
@@ -512,7 +521,7 @@ export function VoucherEditor({
             <tbody>
               {entries.map((entry) => (
                 <tr key={entry.key} className="border-t">
-                  <td className="min-w-52 p-2">
+                  <td className="min-w-[18rem] p-2 align-top">
                     <AccountCombobox
                       value={entry.accountName}
                       disabled={locked}
@@ -590,7 +599,9 @@ export function VoucherEditor({
                       size="icon"
                       disabled={locked || entries.length <= 2}
                       onClick={() =>
-                        setEntries((rows) => rows.filter((r) => r.key !== entry.key))
+                        setEntries((rows) =>
+                          autoFillCredit(rows.filter((r) => r.key !== entry.key)),
+                        )
                       }
                     >
                       <Trash2 className="h-4 w-4" />
@@ -685,28 +696,38 @@ export function VoucherEditor({
         </div>
       </div>
 
-      {canApprove && id && status === "PENDING_APPROVAL" && (
-        <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
-          <div className="min-w-64 flex-1">
-            <Label>Approval comment</Label>
-            <Input
-              className="mt-1"
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-            />
-          </div>
-          <Button onClick={() => void act("approve")}>Approve</Button>
-          <Button variant="destructive" onClick={() => void act("reject")}>
-            Reject
+      {can(role, "voucher:export") && id && (
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" asChild>
+            <a href={`/api/export?format=iif&ids=${id}`}>
+              Export to QuickBooks Desktop (.iif)
+            </a>
+          </Button>
+          <Button variant="outline" asChild>
+            <a href={`/api/export?format=qbo&ids=${id}`}>
+              Export to QuickBooks Online (.csv)
+            </a>
           </Button>
         </div>
       )}
 
-      {can(role, "voucher:post") && id && status === "APPROVED" && (
-        <Button variant="outline" onClick={() => void act("post")}>
-          Mark posted to QuickBooks
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-4">
+        <Button
+          variant="outline"
+          disabled={!id}
+          onClick={() => {
+            if (id) window.open(`/api/vouchers/${id}/pdf`, "_blank");
+          }}
+        >
+          <Printer className="h-4 w-4" />
+          Print / PDF
         </Button>
-      )}
+        {canEdit && (
+          <Button onClick={() => void persist()} disabled={!balanced || saving}>
+            {saving ? "Saving…" : "Save"}
+          </Button>
+        )}
+      </div>
     </div>
   );
 }

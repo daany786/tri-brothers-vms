@@ -8,6 +8,7 @@ import {
   FileText,
   LayoutDashboard,
   Plus,
+  Receipt,
   Settings,
   Wallet,
 } from "lucide-react";
@@ -17,6 +18,7 @@ const NAV = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/vouchers", label: "Vouchers", icon: FileText },
   { href: "/vouchers/new", label: "New Voucher", icon: Plus },
+  { href: "/documents", label: "Documents", icon: Receipt },
   { href: "/accounts", label: "Accounts", icon: Wallet },
   { href: "/reports", label: "Reports", icon: BookOpen },
   { href: "/activity", label: "Activity", icon: Activity },
@@ -29,12 +31,10 @@ export function AppSidebar({ role }: { role?: string }) {
   return (
     <aside className="hidden w-60 shrink-0 border-r bg-sidebar md:flex md:flex-col">
       <div className="flex h-14 items-center gap-2 border-b px-4">
-        <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-xs font-bold text-primary-foreground">
-          VMS
-        </div>
+        <img src="/branding/tri-logo.png" alt="TRI Brothers" className="h-8 w-auto" />
         <div>
-          <p className="text-sm font-semibold leading-none">Voucher Manager</p>
-          <p className="text-[11px] text-muted-foreground">Digital journals</p>
+          <p className="text-sm font-semibold leading-none">TRI Brothers</p>
+          <p className="text-[11px] text-muted-foreground">Voucher system</p>
         </div>
       </div>
       <nav className="flex-1 space-y-0.5 p-3">

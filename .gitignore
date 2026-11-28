@@ -39,6 +39,13 @@ yarn-error.log*
 !/uploads/.gitkeep
 /tesseract-cache
 
+# Windows package output
+/dist
+/dist.zip
+/dist 2.zip
+/*.zip
+/packaging/.tmp-seed
+
 # vercel
 .vercel
 

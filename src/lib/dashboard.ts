@@ -9,7 +9,7 @@ export async function getDashboardData() {
 
   const [
     todaysVouchers,
-    pendingApprovals,
+    awaitingExport,
     todayEntries,
     monthExpense,
     latest,
@@ -19,7 +19,11 @@ export async function getDashboardData() {
       where: { isDeleted: false, date: { gte: todayStart, lte: todayEnd } },
     }),
     prisma.voucher.count({
-      where: { isDeleted: false, status: "PENDING_APPROVAL" },
+      where: {
+        isDeleted: false,
+        status: "APPROVED",
+        exportStatus: "NOT_EXPORTED",
+      },
     }),
     prisma.voucherEntry.findMany({
       where: {
@@ -66,7 +70,7 @@ export async function getDashboardData() {
 
   return {
     todaysVouchers,
-    pendingApprovals,
+    awaitingExport,
     todayDebit,
     todayCredit,
     totalExpenses: Number(monthExpense._sum.debit ?? 0),

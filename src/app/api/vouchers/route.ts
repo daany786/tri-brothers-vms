@@ -30,13 +30,24 @@ export async function POST(request: Request) {
       getClientIp(request.headers),
     );
     return NextResponse.json({
-      voucher: result.voucher,
+      voucher: {
+        id: result.voucher.id,
+        journalNumber: result.voucher.journalNumber,
+        status: result.voucher.status,
+      },
       duplicates: result.duplicates.map((d) => d.journalNumber),
     });
   } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Save failed" },
-      { status: 400 },
-    );
+    const prismaError = error as { code?: string; meta?: { target?: string[] | string } };
+    const target = Array.isArray(prismaError.meta?.target)
+      ? prismaError.meta.target.join(",")
+      : String(prismaError.meta?.target ?? "");
+    const message =
+      prismaError.code === "P2002" && target.includes("journalNumber")
+        ? "Journal number is already used"
+        : error instanceof Error
+          ? error.message
+          : "Save failed";
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }

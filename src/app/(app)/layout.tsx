@@ -2,12 +2,14 @@ import { requireUser } from "@/lib/session";
 import { AppSidebar } from "@/components/layout/app-sidebar";
 import { AppHeader } from "@/components/layout/app-header";
 import { KeyboardShortcuts } from "@/components/layout/keyboard-shortcuts";
+import { ensureSqliteSchema } from "@/lib/sqlite-migrate";
 
 export default async function AppLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  await ensureSqliteSchema();
   const user = await requireUser();
   return (
     <div className="flex min-h-screen">

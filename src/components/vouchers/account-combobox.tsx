@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -20,6 +21,8 @@ export function AccountCombobox({
   const [options, setOptions] = useState<AccountOption[]>([]);
   const [highlight, setHighlight] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [menuPos, setMenuPos] = useState({ top: 0, left: 0, width: 0 });
 
   useEffect(() => {
     setQuery(value);
@@ -44,11 +47,25 @@ export function AccountCombobox({
 
   useEffect(() => {
     function onDoc(e: MouseEvent) {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+      if (!wrapRef.current?.contains(e.target as Node)) {
+        const menu = document.getElementById("account-combo-menu");
+        if (menu?.contains(e.target as Node)) return;
+        setOpen(false);
+      }
     }
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
   }, []);
+
+  useEffect(() => {
+    if (!open || !inputRef.current) return;
+    const box = inputRef.current.getBoundingClientRect();
+    setMenuPos({
+      top: box.bottom + 4,
+      left: box.left,
+      width: Math.max(box.width, 280),
+    });
+  }, [open, query, options.length]);
 
   const exact = options.some(
     (o) => o.name.toLowerCase() === query.trim().toLowerCase(),
@@ -61,13 +78,53 @@ export function AccountCombobox({
     setOpen(false);
   }
 
+  const menu =
+    open && (options.length > 0 || canCreate) ? (
+      <ul
+        id="account-combo-menu"
+        className="fixed z-[80] max-h-80 overflow-auto rounded-md border bg-popover py-1 text-sm shadow-lg"
+        style={{
+          top: menuPos.top,
+          left: menuPos.left,
+          width: menuPos.width,
+        }}
+      >
+        {options.map((opt, i) => (
+          <li
+            key={opt.id}
+            className={cn(
+              "cursor-pointer px-3 py-2 hover:bg-accent",
+              i === highlight && "bg-accent",
+            )}
+            onMouseDown={() => pick(opt.name, opt.id)}
+          >
+            <span className="font-medium">{opt.name}</span>
+            <span className="ml-2 text-xs text-muted-foreground">{opt.code}</span>
+          </li>
+        ))}
+        {canCreate && (
+          <li
+            className={cn(
+              "cursor-pointer px-3 py-2 text-primary hover:bg-accent",
+              highlight === options.length && "bg-accent",
+            )}
+            onMouseDown={() => pick(query.trim())}
+          >
+            Create “{query.trim()}”
+          </li>
+        )}
+      </ul>
+    ) : null;
+
   return (
     <div ref={wrapRef} className="relative">
       <Input
+        ref={inputRef}
         value={query}
         disabled={disabled}
         placeholder="Type account…"
         autoComplete="off"
+        className="h-10"
         onFocus={() => setOpen(true)}
         onChange={(e) => {
           setQuery(e.target.value);
@@ -98,34 +155,9 @@ export function AccountCombobox({
           if (e.key === "Escape") setOpen(false);
         }}
       />
-      {open && (options.length > 0 || canCreate) && (
-        <ul className="absolute z-30 mt-1 max-h-56 w-full overflow-auto rounded-md border bg-popover py-1 text-sm shadow-lg">
-          {options.map((opt, i) => (
-            <li
-              key={opt.id}
-              className={cn(
-                "cursor-pointer px-3 py-1.5 hover:bg-accent",
-                i === highlight && "bg-accent",
-              )}
-              onMouseDown={() => pick(opt.name, opt.id)}
-            >
-              <span className="font-medium">{opt.name}</span>
-              <span className="ml-2 text-xs text-muted-foreground">{opt.code}</span>
-            </li>
-          ))}
-          {canCreate && (
-            <li
-              className={cn(
-                "cursor-pointer px-3 py-1.5 text-primary hover:bg-accent",
-                highlight === options.length && "bg-accent",
-              )}
-              onMouseDown={() => pick(query.trim())}
-            >
-              Create “{query.trim()}”
-            </li>
-          )}
-        </ul>
-      )}
+      {typeof document !== "undefined" && menu
+        ? createPortal(menu, document.body)
+        : null}
     </div>
   );
 }

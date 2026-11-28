@@ -5,7 +5,8 @@ import type { Role } from "@prisma/client";
 
 export async function getCurrentUser() {
   const session = await auth();
-  return session?.user ?? null;
+  if (!session?.user?.id) return null;
+  return session.user;
 }
 
 export async function requireUser() {

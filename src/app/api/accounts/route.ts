@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { searchAccounts } from "@/lib/vouchers";
+import { searchAccounts, nextAccountCode } from "@/lib/vouchers";
 import { prisma } from "@/lib/db";
 import { accountSchema } from "@/lib/validators";
 import { inferAccountType } from "@/lib/account-type";
@@ -29,11 +29,11 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
-  const count = await prisma.account.count();
+  const code = await nextAccountCode();
   const account = await prisma.account.create({
     data: {
       name: parsed.data.name.trim(),
-      code: parsed.data.code || `A${String(count + 1).padStart(4, "0")}`,
+      code,
       type: parsed.data.type ?? inferAccountType(parsed.data.name),
       isCash: parsed.data.isCash ?? false,
       isBank: parsed.data.isBank ?? false,

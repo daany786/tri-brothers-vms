@@ -113,11 +113,11 @@ async function main() {
     update: {},
     create: {
       id: "default",
-      name: "Horizon Trading Co.",
-      address: "Shop 12, Cloth Market, Karachi",
-      phone: "021-0000000",
-      email: "accounts@horizon.local",
-      taxId: "NTN-0000000",
+      name: "TRI BROTHERS",
+      address: "ROOM NO # 5, FIRST FLOOR, BARKAT ALI KHAN CENTER, OPP MOCHI GATE, LAHORE",
+      phone: "",
+      email: "",
+      taxId: "",
     },
   });
 
@@ -135,7 +135,7 @@ async function main() {
   });
 
   const existing = await prisma.voucher.count();
-  if (existing === 0) {
+  if (existing === 0 && process.env.SKIP_SAMPLE_VOUCHERS !== "1") {
     const cash = await prisma.account.findUniqueOrThrow({ where: { code: "1000" } });
     const bank = await prisma.account.findUniqueOrThrow({ where: { code: "1100" } });
     const petrol = await prisma.account.findUniqueOrThrow({ where: { code: "5100" } });
@@ -194,7 +194,7 @@ async function main() {
         date: today,
         type: "PAYMENT",
         narration: "Being electricity bill paid by bank.",
-        status: "PENDING_APPROVAL",
+        status: "APPROVED",
         vendorName: "K-Electric",
         referenceNumber: "KE-90211",
         lines: [
@@ -207,7 +207,7 @@ async function main() {
         date: today,
         type: "JOURNAL",
         narration: "Being goods purchased on credit from Al-Fatah Traders.",
-        status: "DRAFT",
+        status: "APPROVED",
         vendorName: "Al-Fatah Traders",
         lines: [
           { accountId: purchases.id, debit: "210000.00", credit: "0", description: "Fabric purchase" },

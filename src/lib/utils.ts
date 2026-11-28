@@ -37,8 +37,37 @@ export function roundMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
 
+export function formatDate(date: Date | string): string {
+  if (typeof date === "string" && /^\d{4}-\d{2}-\d{2}/.test(date)) {
+    return date.slice(0, 10);
+  }
+  const d = typeof date === "string" ? new Date(date) : date;
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export function formatDateMdY(date: Date | string): string {
+  const [y, m, d] = formatDate(date).split("-");
+  return `${m}/${d}/${y}`;
+}
+
+export function formatDateDmY(date: Date | string): string {
+  const [y, m, d] = formatDate(date).split("-");
+  return `${d}/${m}/${y}`;
+}
+
+export function localToday(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
 export function datesEqual(a: Date, b: Date): boolean {
-  return a.toISOString().slice(0, 10) === b.toISOString().slice(0, 10);
+  return formatDate(a) === formatDate(b);
 }
 
 export function startOfDay(date: Date): Date {
@@ -54,14 +83,12 @@ export function endOfDay(date: Date): Date {
 }
 
 export function toDateInputValue(date: Date | string): string {
-  const d = typeof date === "string" ? new Date(date) : date;
-  const tzOffset = d.getTimezoneOffset() * 60000;
-  return new Date(d.getTime() - tzOffset).toISOString().slice(0, 10);
+  return formatDate(date);
 }
 
 export function fromDateInputValue(value: string): Date {
-  const [y, m, d] = value.split("-").map(Number);
-  return new Date(y, (m ?? 1) - 1, d ?? 1);
+  const day = value.slice(0, 10);
+  return new Date(`${day}T00:00:00.000Z`);
 }
 
 export function getClientIp(headers: Headers): string | undefined {

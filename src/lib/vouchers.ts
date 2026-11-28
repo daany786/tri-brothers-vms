@@ -6,24 +6,51 @@ import {
 } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { logActivity } from "@/lib/activity";
-import { allocateJournalNumber, getSettings } from "@/lib/settings";
+import { getSettings, resolveJournalNumber, releasedJournalNumber, syncNextJournalSequence } from "@/lib/settings";
 import { roundMoney, toNumber, fromDateInputValue } from "@/lib/utils";
 import { voucherFormSchema, type VoucherFormInput } from "@/lib/validators";
 import { findDuplicateVouchers } from "@/lib/ai/duplicates";
 import { detectAnomalies } from "@/lib/ai/anomalies";
+import { containsCI, equalsCI } from "@/lib/db-compat";
 import { inferAccountType } from "@/lib/account-type";
 
 type Actor = { id: string; role: string };
 
+export function parseAccountSerial(code: string): number | null {
+  const match = code.trim().match(/(\d+)\s*$/);
+  if (!match) return null;
+  const n = Number(match[1]);
+  return Number.isFinite(n) ? n : null;
+}
+
+export async function nextAccountCode() {
+  const accounts = await prisma.account.findMany({ select: { code: true } });
+  let max = 0;
+  let pad = 4;
+  for (const account of accounts) {
+    const serial = parseAccountSerial(account.code);
+    if (serial != null && serial > max) max = serial;
+    const digits = account.code.match(/\d+/)?.[0];
+    if (digits && digits.length > pad) pad = digits.length;
+  }
+  let next = max + 1;
+  let code = String(next).padStart(pad, "0");
+  const used = new Set(accounts.map((a) => a.code));
+  while (used.has(code)) {
+    next += 1;
+    code = String(next).padStart(pad, "0");
+  }
+  return code;
+}
+
 async function ensureAccount(name: string, fallbackType?: AccountType) {
   const trimmed = name.trim();
   const existing = await prisma.account.findFirst({
-    where: { name: { equals: trimmed, mode: "insensitive" } },
+    where: { name: equalsCI(trimmed) },
   });
   if (existing) return existing;
 
-  const count = await prisma.account.count();
-  const code = `A${String(count + 1).padStart(4, "0")}`;
+  const code = await nextAccountCode();
   const created = await prisma.account.create({
     data: {
       name: trimmed,
@@ -81,9 +108,7 @@ export async function saveVoucher(
       duplicates,
     });
 
-    const nextStatus: VoucherStatus = input.submitForApproval
-      ? "PENDING_APPROVAL"
-      : "DRAFT";
+    const nextStatus: VoucherStatus = "APPROVED";
 
     if (input.id) {
       const existing = await tx.voucher.findUnique({
@@ -96,29 +121,27 @@ export async function saveVoucher(
       if (existing.status === "POSTED") {
         throw new Error("Posted vouchers cannot be edited");
       }
-      if (
-        existing.status === "APPROVED" &&
-        actor.role !== "ADMIN" &&
-        actor.role !== "MANAGER"
-      ) {
-        throw new Error("Only a manager can edit an approved voucher");
-      }
 
+      const journalNumber = await resolveJournalNumber(
+        input.journalNumber,
+        existing.id,
+        tx,
+      );
       await tx.voucherEntry.deleteMany({ where: { voucherId: existing.id } });
       const voucher = await tx.voucher.update({
         where: { id: existing.id },
         data: {
+          journalNumber,
           date: fromDateInputValue(input.date),
           type: input.type as VoucherType,
           referenceNumber: input.referenceNumber || null,
+          folioNumber: input.folioNumber?.trim() || null,
           narration: input.narration ?? "",
           vendorName: input.vendorName || null,
-          status:
-            existing.status === "REJECTED" && !input.submitForApproval
-              ? "DRAFT"
-              : existing.status === "APPROVED"
-                ? existing.status
-                : nextStatus,
+          status: "APPROVED",
+          approvedById: existing.approvedById ?? actor.id,
+          approvedAt: existing.approvedAt ?? new Date(),
+          rejectionReason: null,
           anomalyFlags: anomalyFlags as Prisma.InputJsonValue,
           entries: { create: resolved },
         },
@@ -133,37 +156,27 @@ export async function saveVoucher(
         metadata: { journalNumber: voucher.journalNumber },
       }, tx);
 
-      if (input.submitForApproval && existing.status !== "PENDING_APPROVAL") {
-        await tx.approvalHistory.create({
-          data: {
-            voucherId: voucher.id,
-            userId: actor.id,
-            action: "SUBMITTED",
-            ipAddress,
-          },
-        });
-        await logActivity({
-          action: "VOUCHER_SUBMITTED",
-          userId: actor.id,
-          voucherId: voucher.id,
-          ipAddress,
-        }, tx);
-      }
-
       return { voucher, duplicates };
     }
 
-    const journalNumber = await allocateJournalNumber();
+    const journalNumber = await resolveJournalNumber(
+      input.journalNumber,
+      undefined,
+      tx,
+    );
     const voucher = await tx.voucher.create({
       data: {
         journalNumber,
         date: fromDateInputValue(input.date),
         type: input.type as VoucherType,
         referenceNumber: input.referenceNumber || null,
+        folioNumber: input.folioNumber?.trim() || null,
         narration: input.narration ?? "",
         vendorName: input.vendorName || null,
         status: nextStatus,
         preparedById: actor.id,
+        approvedById: actor.id,
+        approvedAt: new Date(),
         anomalyFlags: anomalyFlags as Prisma.InputJsonValue,
         entries: { create: resolved },
       },
@@ -178,22 +191,22 @@ export async function saveVoucher(
       metadata: { journalNumber },
     }, tx);
 
-    if (input.submitForApproval) {
-      await tx.approvalHistory.create({
-        data: {
-          voucherId: voucher.id,
-          userId: actor.id,
-          action: "SUBMITTED",
-          ipAddress,
-        },
-      });
-      await logActivity({
-        action: "VOUCHER_SUBMITTED",
-        userId: actor.id,
+    await tx.approvalHistory.create({
+      data: {
         voucherId: voucher.id,
+        userId: actor.id,
+        action: "APPROVED",
+        comment: "Auto-approved on save",
         ipAddress,
-      }, tx);
-    }
+      },
+    });
+    await logActivity({
+      action: "VOUCHER_APPROVED",
+      userId: actor.id,
+      voucherId: voucher.id,
+      ipAddress,
+      metadata: { auto: true },
+    }, tx);
 
     return { voucher, duplicates };
   });
@@ -238,6 +251,7 @@ export type VoucherListFilters = {
   from?: string;
   to?: string;
   accountId?: string;
+  ids?: string[];
   page?: number;
   pageSize?: number;
 };
@@ -276,11 +290,14 @@ export function buildVoucherWhere(
   if (filters.type && filters.type !== "ALL") {
     AND.push({ type: filters.type });
   }
+  if (filters.ids?.length) {
+    AND.push({ id: { in: filters.ids } });
+  }
   if (filters.from) {
-    AND.push({ date: { gte: new Date(filters.from) } });
+    AND.push({ date: { gte: fromDateInputValue(filters.from.slice(0, 10)) } });
   }
   if (filters.to) {
-    AND.push({ date: { lte: new Date(filters.to) } });
+    AND.push({ date: { lte: fromDateInputValue(filters.to.slice(0, 10)) } });
   }
   if (filters.accountId) {
     AND.push({ entries: { some: { accountId: filters.accountId } } });
@@ -290,16 +307,16 @@ export function buildVoucherWhere(
     const amount = Number(q.replace(/,/g, ""));
     AND.push({
       OR: [
-        { journalNumber: { contains: q, mode: "insensitive" } },
-        { narration: { contains: q, mode: "insensitive" } },
-        { referenceNumber: { contains: q, mode: "insensitive" } },
-        { vendorName: { contains: q, mode: "insensitive" } },
+        { journalNumber: containsCI(q) },
+        { narration: containsCI(q) },
+        { referenceNumber: containsCI(q) },
+        { vendorName: containsCI(q) },
         {
           entries: {
             some: {
               OR: [
-                { account: { name: { contains: q, mode: "insensitive" } } },
-                { description: { contains: q, mode: "insensitive" } },
+                { account: { name: containsCI(q) } },
+                { description: containsCI(q) },
               ],
             },
           },
@@ -330,8 +347,8 @@ export async function searchAccounts(query: string, limit = 12) {
       ...(q
         ? {
             OR: [
-              { name: { contains: q, mode: "insensitive" } },
-              { code: { contains: q, mode: "insensitive" } },
+              { name: containsCI(q) },
+              { code: containsCI(q) },
             ],
           }
         : {}),
@@ -347,4 +364,95 @@ export async function saveDraftAutosave(
   ipAddress?: string,
 ) {
   return saveVoucher({ ...raw, submitForApproval: false }, actor, ipAddress);
+}
+
+export async function deleteVoucher(
+  id: string,
+  actor: Actor,
+  ipAddress?: string,
+) {
+  const existing = await prisma.voucher.findFirst({
+    where: { id, isDeleted: false },
+  });
+  if (!existing) throw new Error("Voucher not found");
+  if (existing.status === "POSTED") {
+    throw new Error("Posted vouchers cannot be deleted");
+  }
+  await prisma.$transaction(async (tx) => {
+    await tx.voucher.update({
+      where: { id },
+      data: {
+        isDeleted: true,
+        journalNumber: releasedJournalNumber(existing.journalNumber, id),
+      },
+    });
+    await logActivity({
+      action: "VOUCHER_DELETED",
+      userId: actor.id,
+      voucherId: id,
+      ipAddress,
+      metadata: { journalNumber: existing.journalNumber },
+    }, tx);
+    await syncNextJournalSequence(tx);
+  });
+  return existing;
+}
+
+export async function deleteAccount(id: string, userId: string) {
+  const account = await prisma.account.findUnique({ where: { id } });
+  if (!account) throw new Error("Account not found");
+  const used = await prisma.voucherEntry.count({ where: { accountId: id } });
+  if (used > 0) {
+    await prisma.account.update({
+      where: { id },
+      data: { isActive: false },
+    });
+    await logActivity({
+      action: "ACCOUNT_DELETED",
+      userId,
+      metadata: { name: account.name, deactivated: true },
+    });
+    return { name: account.name, deactivated: true };
+  }
+  await prisma.account.delete({ where: { id } });
+  await logActivity({
+    action: "ACCOUNT_DELETED",
+    userId,
+    metadata: { name: account.name, deactivated: false },
+  });
+  return { name: account.name, deactivated: false };
+}
+
+export async function updateAccount(
+  id: string,
+  data: {
+    name: string;
+    code?: string;
+    type: AccountType;
+    isCash?: boolean;
+    isBank?: boolean;
+  },
+) {
+  const existing = await prisma.account.findUnique({ where: { id } });
+  if (!existing) throw new Error("Account not found");
+  const name = data.name.trim();
+  const code = (data.code ?? "").trim() || existing.code;
+  const nameClash = await prisma.account.findFirst({
+    where: { id: { not: id }, name: equalsCI(name) },
+  });
+  if (nameClash) throw new Error("An account with that name already exists");
+  const codeClash = await prisma.account.findFirst({
+    where: { id: { not: id }, code },
+  });
+  if (codeClash) throw new Error("An account with that code already exists");
+  return prisma.account.update({
+    where: { id },
+    data: {
+      name,
+      code,
+      type: data.type,
+      isCash: data.isCash ?? false,
+      isBank: data.isBank ?? false,
+    },
+  });
 }

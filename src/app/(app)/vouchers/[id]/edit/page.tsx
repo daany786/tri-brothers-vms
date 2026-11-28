@@ -35,6 +35,7 @@ export default async function EditVoucherPage({
         date: toDateInputValue(voucher.date),
         type: voucher.type,
         referenceNumber: voucher.referenceNumber ?? "",
+        folioNumber: voucher.folioNumber ?? "",
         narration: voucher.narration,
         vendorName: voucher.vendorName ?? "",
         status: voucher.status,

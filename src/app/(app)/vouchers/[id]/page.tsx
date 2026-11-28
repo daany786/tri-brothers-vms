@@ -5,7 +5,7 @@ import { getVoucher } from "@/lib/vouchers";
 import { getSettings } from "@/lib/settings";
 import { StatusBadge, typeLabel } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
-import { formatMoney, formatNumber } from "@/lib/utils";
+import { formatMoney, formatNumber, formatDate } from "@/lib/utils";
 import { ACTIVITY_LABEL } from "@/lib/activity-labels";
 import { can } from "@/lib/rbac";
 
@@ -30,7 +30,7 @@ export default async function VoucherDetailPage({
             <StatusBadge status={voucher.status} />
           </div>
           <p className="text-sm text-muted-foreground">
-            {typeLabel(voucher.type)} · {voucher.date.toISOString().slice(0, 10)} ·{" "}
+            {typeLabel(voucher.type)} · {formatDate(voucher.date)} ·{" "}
             {formatMoney(debit, settings.currency)}
           </p>
         </div>
@@ -40,6 +40,20 @@ export default async function VoucherDetailPage({
               Download PDF
             </a>
           </Button>
+          {can(user.role, "voucher:export") && (
+            <>
+              <Button variant="outline" asChild>
+                <a href={`/api/export?format=iif&ids=${voucher.id}`}>
+                  QuickBooks Desktop
+                </a>
+              </Button>
+              <Button variant="outline" asChild>
+                <a href={`/api/export?format=qbo&ids=${voucher.id}`}>
+                  QuickBooks Online
+                </a>
+              </Button>
+            </>
+          )}
           {can(user.role, "voucher:edit") && voucher.status !== "POSTED" && (
             <Button asChild>
               <Link href={`/vouchers/${voucher.id}/edit`}>Edit</Link>
@@ -51,6 +65,9 @@ export default async function VoucherDetailPage({
       <section className="rounded-xl border bg-card p-4">
         <p className="text-sm text-muted-foreground">Narration</p>
         <p>{voucher.narration || "—"}</p>
+        {voucher.folioNumber && (
+          <p className="mt-2 text-sm">Folio: {voucher.folioNumber}</p>
+        )}
         {voucher.referenceNumber && (
           <p className="mt-2 text-sm">Reference: {voucher.referenceNumber}</p>
         )}

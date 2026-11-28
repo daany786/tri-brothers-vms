@@ -72,7 +72,7 @@ async function readText(buffer: Buffer, mimeType: string): Promise<string> {
   try {
     const { createWorker } = await import("tesseract.js");
     const worker = await createWorker("eng", undefined, {
-      cachePath: process.cwd() + "/tesseract-cache",
+      cachePath: `${process.env.VMS_DATA_DIR || process.cwd()}/tesseract-cache`,
     });
     const result = await worker.recognize(buffer);
     await worker.terminate();

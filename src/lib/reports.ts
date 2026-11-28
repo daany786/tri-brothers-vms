@@ -121,14 +121,16 @@ export async function dailyVoucherReport(day: Date) {
   });
 }
 
-export async function trialBalance(asOf: Date) {
+export async function trialBalance(from: Date, to: Date) {
+  const start = from <= to ? from : to;
+  const end = from <= to ? to : from;
   const grouped = await prisma.voucherEntry.groupBy({
     by: ["accountId"],
     where: {
       voucher: {
         isDeleted: false,
         status: { in: ["APPROVED", "POSTED"] },
-        date: { lte: asOf },
+        date: { gte: start, lte: end },
       },
     },
     _sum: { debit: true, credit: true },

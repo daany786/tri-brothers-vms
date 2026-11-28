@@ -12,6 +12,7 @@ export const ACTIVITY_LABEL: Record<ActivityAction, string> = {
   VOUCHER_POSTED: "Posted to QuickBooks",
   EXPORT_RETRY: "Export retried",
   ACCOUNT_CREATED: "Account created",
+  ACCOUNT_DELETED: "Account deleted",
   SETTINGS_UPDATED: "Settings updated",
   USER_CREATED: "User created",
   USER_UPDATED: "User updated",

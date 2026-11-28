@@ -24,7 +24,7 @@ export function KeyboardShortcuts() {
         e.preventDefault();
         document.getElementById("global-search")?.focus();
       }
-      if (key === "p" && pathname.includes("/vouchers/")) {
+      if (key === "p" && (pathname.includes("/vouchers/") || pathname.includes("/documents/"))) {
         e.preventDefault();
         document.dispatchEvent(new Event("vms:print"));
       }

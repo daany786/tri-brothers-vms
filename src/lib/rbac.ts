@@ -50,6 +50,8 @@ const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "voucher:read",
     "voucher:create",
     "voucher:edit",
+    "voucher:export",
+    "account:manage",
     "reports:read",
   ],
   VIEWER: ["voucher:read", "reports:read"],

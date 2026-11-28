@@ -16,7 +16,7 @@ export default async function DashboardPage() {
 
   const stats = [
     { label: "Today's vouchers", value: String(data.todaysVouchers) },
-    { label: "Pending approvals", value: String(data.pendingApprovals) },
+    { label: "Ready for QuickBooks", value: String(data.awaitingExport) },
     {
       label: "Today's debit",
       value: formatMoney(data.todayDebit, settings.currency),

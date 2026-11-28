@@ -80,7 +80,7 @@ export function SettingsForms({
     try {
       await post({
         section: "numbering",
-        journalPrefix: fd.get("journalPrefix"),
+        journalPrefix: "",
         journalPadding: fd.get("journalPadding"),
         currency: fd.get("currency"),
         largeAmountThreshold: fd.get("largeAmountThreshold"),
@@ -154,15 +154,7 @@ export function SettingsForms({
           <form onSubmit={saveNumbering} className="space-y-3">
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <Label>Prefix</Label>
-                <Input
-                  name="journalPrefix"
-                  className="mt-1"
-                  defaultValue={settings.journalPrefix}
-                />
-              </div>
-              <div>
-                <Label>Padding</Label>
+                <Label>Digits (padding)</Label>
                 <Input
                   name="journalPadding"
                   type="number"
@@ -172,8 +164,11 @@ export function SettingsForms({
               </div>
             </div>
             <p className="text-xs text-muted-foreground">
-              Next number will be {settings.journalPrefix}-
-              {String(settings.nextJournalSequence).padStart(settings.journalPadding, "0")}
+              Next number will be{" "}
+              {String(settings.nextJournalSequence).padStart(
+                settings.journalPadding,
+                "0",
+              )}
             </p>
             <div className="grid grid-cols-2 gap-2">
               <div>

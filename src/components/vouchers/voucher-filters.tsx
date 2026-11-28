@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { toast } from "sonner";
+import { localToday } from "@/lib/utils";
 
 export function VoucherFilters({
   q,
@@ -38,11 +39,16 @@ export function VoucherFilters({
 
   function preset(which: string) {
     const today = new Date();
-    const iso = (d: Date) => d.toISOString().slice(0, 10);
+    const iso = (d: Date) => {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    };
     const params = new URLSearchParams(window.location.search);
     if (which === "today") {
-      params.set("from", iso(today));
-      params.set("to", iso(today));
+      params.set("from", localToday());
+      params.set("to", localToday());
     }
     if (which === "yesterday") {
       const y = new Date(today);
@@ -90,10 +96,7 @@ export function VoucherFilters({
         <Input name="q" placeholder="Search…" defaultValue={q} />
         <NativeSelect name="status" defaultValue={status ?? "ALL"}>
           <option value="ALL">All statuses</option>
-          <option value="DRAFT">Draft</option>
-          <option value="PENDING_APPROVAL">Pending</option>
           <option value="APPROVED">Approved</option>
-          <option value="REJECTED">Rejected</option>
           <option value="POSTED">Posted</option>
         </NativeSelect>
         <NativeSelect name="type" defaultValue={type ?? "ALL"}>
@@ -132,6 +135,12 @@ function ExportButtons() {
       </Button>
       <Button variant="outline" size="sm" asChild>
         <a href={href("xlsx")}>Excel</a>
+      </Button>
+      <Button variant="outline" size="sm" asChild>
+        <a href={href("iif")}>QuickBooks Desktop</a>
+      </Button>
+      <Button variant="outline" size="sm" asChild>
+        <a href={href("qbo")}>QuickBooks Online</a>
       </Button>
     </>
   );

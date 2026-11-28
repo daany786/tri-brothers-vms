@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Voucher Management System",
-  description: "Digital journal vouchers for trading companies",
+  title: "TRI Brothers",
+  description: "TRI Brothers voucher system",
 };
 
 export default function RootLayout({

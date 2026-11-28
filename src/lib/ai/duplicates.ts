@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { roundMoney } from "@/lib/utils";
+import { equalsCI } from "@/lib/db-compat";
 
 export async function findDuplicateVouchers(input: {
   date: string;
@@ -17,7 +18,7 @@ export async function findDuplicateVouchers(input: {
       date: day,
       ...(input.excludeId ? { id: { not: input.excludeId } } : {}),
       ...(input.vendorName
-        ? { vendorName: { equals: input.vendorName, mode: "insensitive" } }
+        ? { vendorName: equalsCI(input.vendorName) }
         : {}),
     },
     include: { entries: true },

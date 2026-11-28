@@ -22,11 +22,8 @@ export async function POST(
     where: { id },
     include: voucherInclude,
   });
-  if (!voucher || voucher.status !== "APPROVED") {
-    return NextResponse.json(
-      { error: "Only approved vouchers can be exported" },
-      { status: 400 },
-    );
+  if (!voucher || voucher.isDeleted) {
+    return NextResponse.json({ error: "Voucher not found" }, { status: 404 });
   }
   const payload = buildQuickBooksPayload(voucher);
   await prisma.voucher.update({

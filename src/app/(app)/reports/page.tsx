@@ -8,7 +8,7 @@ const REPORTS = [
   { href: "/reports/ledger", title: "Ledger / account statement", desc: "Running balance for one account" },
   { href: "/reports/cash-book", title: "Cash book", desc: "Cash account movements" },
   { href: "/reports/bank-book", title: "Bank book", desc: "Bank account movements" },
-  { href: "/reports/trial-balance", title: "Trial balance", desc: "Debit and credit totals by account" },
+  { href: "/reports/trial-balance", title: "Trial balance", desc: "Debit and credit totals by account for a date range" },
 ];
 
 export default async function ReportsPage() {

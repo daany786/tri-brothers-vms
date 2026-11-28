@@ -56,6 +56,7 @@ enum ActivityAction {
   VOUCHER_POSTED
   EXPORT_RETRY
   ACCOUNT_CREATED
+  ACCOUNT_DELETED
   SETTINGS_UPDATED
   USER_CREATED
   USER_UPDATED
@@ -85,6 +86,7 @@ model User {
   activityLogs     ActivityLog[]
   approvalHistory  ApprovalHistory[]
   attachments      Attachment[]      @relation("UploadedBy")
+  issuedDocuments  IssuedDocument[]
 }
 
 model Account {
@@ -128,6 +130,7 @@ model Voucher {
   date            DateTime      @db.Date
   type            VoucherType
   referenceNumber String?
+  folioNumber     String?
   narration       String        @default("")
   status          VoucherStatus @default(DRAFT)
   preparedById    String
@@ -271,6 +274,52 @@ model QbExport {
 
   @@index([voucherId])
   @@index([status])
+}
+
+enum IssuedDocType {
+  INVOICE
+  RECEIPT
+  PAYMENT
+}
+
+model IssuedDocument {
+  id             String        @id @default(cuid())
+  type           IssuedDocType
+  number         String        @unique
+  date           DateTime      @db.Date
+  partyName      String
+  partyAddress   String        @default("")
+  partyPhone     String        @default("")
+  reference      String?
+  narration      String        @default("")
+  amount         Decimal       @default(0) @db.Decimal(18, 2)
+  paymentMethod  String        @default("")
+  preparedById   String
+  isDeleted      Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  preparedBy User                 @relation(fields: [preparedById], references: [id])
+  lines      IssuedDocumentLine[]
+
+  @@index([date])
+  @@index([type])
+  @@index([partyName])
+  @@index([createdAt])
+}
+
+model IssuedDocumentLine {
+  id          String  @id @default(cuid())
+  documentId  String
+  description String  @default("")
+  quantity    Decimal @default(0) @db.Decimal(18, 2)
+  rate        Decimal @default(0) @db.Decimal(18, 2)
+  amount      Decimal @default(0) @db.Decimal(18, 2)
+  lineNumber  Int
+
+  document IssuedDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
 }
 
 model AiExtraction {

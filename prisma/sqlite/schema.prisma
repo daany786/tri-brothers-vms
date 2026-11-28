@@ -1,0 +1,340 @@
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "windows"]
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  ACCOUNTANT
+  VIEWER
+}
+
+enum VoucherType {
+  JOURNAL
+  PAYMENT
+  RECEIPT
+  CONTRA
+}
+
+enum VoucherStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  POSTED
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  INCOME
+  EXPENSE
+}
+
+enum ExportStatus {
+  NOT_EXPORTED
+  PENDING
+  EXPORTED
+  FAILED
+}
+
+enum ActivityAction {
+  VOUCHER_CREATED
+  VOUCHER_UPDATED
+  VOUCHER_DELETED
+  PDF_GENERATED
+  PDF_DOWNLOADED
+  VOUCHER_SUBMITTED
+  VOUCHER_APPROVED
+  VOUCHER_REJECTED
+  VOUCHER_POSTED
+  EXPORT_RETRY
+  ACCOUNT_CREATED
+  ACCOUNT_DELETED
+  SETTINGS_UPDATED
+  USER_CREATED
+  USER_UPDATED
+}
+
+enum ApprovalAction {
+  SUBMITTED
+  APPROVED
+  REJECTED
+  EDITED
+  COMMENTED
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  name         String
+  role         Role      @default(ACCOUNTANT)
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  preparedVouchers Voucher[]         @relation("PreparedBy")
+  approvedVouchers Voucher[]         @relation("ApprovedBy")
+  activityLogs     ActivityLog[]
+  approvalHistory  ApprovalHistory[]
+  attachments      Attachment[]      @relation("UploadedBy")
+  issuedDocuments  IssuedDocument[]
+}
+
+model Account {
+  id        String      @id @default(cuid())
+  code      String      @unique
+  name      String      @unique
+  type      AccountType
+  isCash    Boolean     @default(false)
+  isBank    Boolean     @default(false)
+  isActive  Boolean     @default(true)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  entries VoucherEntry[]
+
+  @@index([name])
+  @@index([type])
+}
+
+model CostCenter {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  entries VoucherEntry[]
+}
+
+model Project {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  entries VoucherEntry[]
+}
+
+model Voucher {
+  id              String        @id @default(cuid())
+  journalNumber   String        @unique
+  date            DateTime
+  type            VoucherType
+  referenceNumber String?
+  folioNumber     String?
+  narration       String        @default("")
+  status          VoucherStatus @default(DRAFT)
+  preparedById    String
+  approvedById    String?
+  approvedAt      DateTime?
+  rejectionReason String?
+  isDeleted       Boolean       @default(false)
+  anomalyFlags    Json?
+  vendorName      String?
+
+  exportStatus     ExportStatus @default(NOT_EXPORTED)
+  exportDate       DateTime?
+  quickbooksTxnId  String?
+  exportError      String?
+  exportRetryCount Int          @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  preparedBy User  @relation("PreparedBy", fields: [preparedById], references: [id])
+  approvedBy User? @relation("ApprovedBy", fields: [approvedById], references: [id])
+
+  entries          VoucherEntry[]
+  attachments      Attachment[]
+  approvalHistory  ApprovalHistory[]
+  activityLogs     ActivityLog[]
+  exports          QbExport[]
+  aiExtractions    AiExtraction[]
+
+  @@index([date])
+  @@index([status])
+  @@index([type])
+  @@index([referenceNumber])
+  @@index([preparedById])
+  @@index([vendorName])
+  @@index([createdAt])
+}
+
+model VoucherEntry {
+  id           String  @id @default(cuid())
+  voucherId    String
+  accountId    String
+  description  String  @default("")
+  debit        Decimal @default(0)
+  credit       Decimal @default(0)
+  costCenterId String?
+  projectId    String?
+  lineNumber   Int
+
+  voucher    Voucher     @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  account    Account     @relation(fields: [accountId], references: [id])
+  costCenter CostCenter? @relation(fields: [costCenterId], references: [id])
+  project    Project?    @relation(fields: [projectId], references: [id])
+
+  @@index([voucherId])
+  @@index([accountId])
+}
+
+model Attachment {
+  id           String   @id @default(cuid())
+  voucherId    String
+  fileName     String
+  mimeType     String
+  sizeBytes    Int
+  storageKey   String
+  uploadedById String
+  createdAt    DateTime @default(now())
+
+  voucher    Voucher @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  uploadedBy User    @relation("UploadedBy", fields: [uploadedById], references: [id])
+
+  @@index([voucherId])
+}
+
+model ApprovalHistory {
+  id        String         @id @default(cuid())
+  voucherId String
+  userId    String
+  action    ApprovalAction
+  comment   String?
+  ipAddress String?
+  createdAt DateTime       @default(now())
+
+  voucher Voucher @relation(fields: [voucherId], references: [id], onDelete: Restrict)
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@index([voucherId])
+  @@index([createdAt])
+}
+
+model ActivityLog {
+  id         String         @id @default(cuid())
+  action     ActivityAction
+  voucherId  String?
+  userId     String?
+  ipAddress  String?
+  metadata   Json?
+  createdAt  DateTime       @default(now())
+
+  voucher Voucher? @relation(fields: [voucherId], references: [id], onDelete: Restrict)
+  user    User?    @relation(fields: [userId], references: [id])
+
+  @@index([createdAt])
+  @@index([action])
+  @@index([voucherId])
+}
+
+model CompanyProfile {
+  id      String @id @default("default")
+  name    String @default("Horizon Trading")
+  address String @default("")
+  phone   String @default("")
+  email   String @default("")
+  taxId   String @default("")
+  logoKey String?
+}
+
+model AppSettings {
+  id                   String  @id @default("default")
+  journalPrefix        String  @default("JV")
+  journalPadding       Int     @default(6)
+  nextJournalSequence  Int     @default(1)
+  currency             String  @default("PKR")
+  fiscalYearStartMonth Int     @default(7)
+  draftAutosaveSeconds Int     @default(20)
+  largeAmountThreshold Decimal @default("100000.00")
+}
+
+model QbExport {
+  id              String       @id @default(cuid())
+  voucherId       String
+  status          ExportStatus @default(PENDING)
+  exportedAt      DateTime?
+  quickbooksTxnId String?
+  errorMessage    String?
+  retryCount      Int          @default(0)
+  payloadJson     Json?
+  createdAt       DateTime     @default(now())
+
+  voucher Voucher @relation(fields: [voucherId], references: [id], onDelete: Restrict)
+
+  @@index([voucherId])
+  @@index([status])
+}
+
+enum IssuedDocType {
+  INVOICE
+  RECEIPT
+  PAYMENT
+}
+
+model IssuedDocument {
+  id             String        @id @default(cuid())
+  type           IssuedDocType
+  number         String        @unique
+  date           DateTime
+  partyName      String
+  partyAddress   String        @default("")
+  partyPhone     String        @default("")
+  reference      String?
+  narration      String        @default("")
+  amount         Decimal       @default(0)
+  paymentMethod  String        @default("")
+  preparedById   String
+  isDeleted      Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  preparedBy User                 @relation(fields: [preparedById], references: [id])
+  lines      IssuedDocumentLine[]
+
+  @@index([date])
+  @@index([type])
+  @@index([partyName])
+  @@index([createdAt])
+}
+
+model IssuedDocumentLine {
+  id          String  @id @default(cuid())
+  documentId  String
+  description String  @default("")
+  quantity    Decimal @default(0)
+  rate        Decimal @default(0)
+  amount      Decimal @default(0)
+  lineNumber  Int
+
+  document IssuedDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+}
+
+model AiExtraction {
+  id            String   @id @default(cuid())
+  voucherId     String?
+  rawText       String
+  vendorName    String?
+  amount        Decimal?
+  invoiceDate   DateTime?
+  invoiceNumber String?
+  suggestedDebitAccountId  String?
+  suggestedCreditAccountId String?
+  narration     String?
+  createdAt     DateTime @default(now())
+
+  voucher Voucher? @relation(fields: [voucherId], references: [id], onDelete: SetNull)
+}

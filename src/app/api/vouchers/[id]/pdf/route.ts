@@ -6,7 +6,7 @@ import { can } from "@/lib/rbac";
 import { prisma } from "@/lib/db";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   ctx: { params: Promise<{ id: string }> },
 ) {
   const session = await auth();
@@ -28,17 +28,20 @@ export async function GET(
   ) {
     // accountants can still preview their own PDFs
   }
-  const { pdf, fileName } = await buildVoucherPdf(id, session.user.id);
+  const { pdf, fileName } = await buildVoucherPdf(id, session.user.id, {
+    includeAttachments: new URL(request.url).searchParams.get("attachments") === "1",
+  });
   await logActivity({
     action: "PDF_DOWNLOADED",
     userId: session.user.id,
     voucherId: id,
     metadata: { journalNumber: voucher.journalNumber },
   });
+  const asDownload = new URL(request.url).searchParams.get("download") === "1";
   return new NextResponse(new Uint8Array(pdf), {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `inline; filename="${fileName}"`,
+      "Content-Disposition": `${asDownload ? "attachment" : "inline"}; filename="${fileName}"`,
     },
   });
 }

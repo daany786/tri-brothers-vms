@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { buildVoucherWhere, type VoucherListFilters } from "@/lib/vouchers";
+import { formatDate } from "@/lib/utils";
 import ExcelJS from "exceljs";
 
 export async function exportVouchersCsv(filters: VoucherListFilters) {
@@ -66,7 +67,7 @@ async function loadExportRows(filters: VoucherListFilters) {
   return vouchers.flatMap((v) =>
     v.entries.map((e) => [
       v.journalNumber,
-      v.date.toISOString().slice(0, 10),
+      formatDate(v.date),
       v.type,
       v.status,
       v.referenceNumber ?? "",

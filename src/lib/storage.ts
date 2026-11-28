@@ -2,7 +2,7 @@ import { mkdir, writeFile, readFile, unlink } from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
-const UPLOAD_ROOT = path.join(process.cwd(), "uploads");
+const UPLOAD_ROOT = path.join(process.env.VMS_DATA_DIR || process.cwd(), "uploads");
 
 const ALLOWED_MIME = new Set([
   "application/pdf",

@@ -36,16 +36,18 @@ function LoginForm() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6 dark:bg-slate-950">
       <div className="w-full max-w-md rounded-2xl border bg-card p-8 shadow-sm">
-        <div className="mb-8 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
-            VMS
-          </div>
-          <div>
-            <h1 className="text-xl font-semibold">Voucher Management</h1>
-            <p className="text-sm text-muted-foreground">Sign in to continue</p>
-          </div>
+        <div className="mb-8 flex flex-col items-center text-center">
+          <img
+            src="/branding/tri-logo.png"
+            alt="TRI Brothers"
+            className="mb-3 h-16 w-auto"
+          />
+          <h1 className="text-xl font-semibold">TRI Brothers</h1>
+          <p className="text-sm text-muted-foreground">
+            Sign in. You will be asked again each time the software is started.
+          </p>
         </div>
-        <form onSubmit={onSubmit} className="space-y-4">
+        <form onSubmit={onSubmit} className="space-y-4" autoComplete="off">
           <div>
             <Label htmlFor="email">Email</Label>
             <Input
@@ -53,8 +55,8 @@ function LoginForm() {
               name="email"
               type="email"
               required
+              autoComplete="username"
               className="mt-1"
-              defaultValue="admin@vms.local"
             />
           </div>
           <div>
@@ -64,8 +66,8 @@ function LoginForm() {
               name="password"
               type="password"
               required
+              autoComplete="current-password"
               className="mt-1"
-              defaultValue="password123"
             />
           </div>
           {error && <p className="text-sm text-red-600">{error}</p>}
@@ -73,10 +75,6 @@ function LoginForm() {
             {pending ? "Signing in…" : "Sign in"}
           </Button>
         </form>
-        <p className="mt-6 text-xs text-muted-foreground">
-          Local demo users: admin, manager, accountant, viewer — all @vms.local /
-          password123
-        </p>
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { inferAccountType } from "@/lib/account-type";
+import { equalsCI } from "@/lib/db-compat";
 
 export type AccountSuggestion = {
   debitAccountName?: string;
@@ -62,7 +63,7 @@ export async function suggestAccounts(input: {
   if (input.vendorName) {
     const prior = await prisma.voucher.findFirst({
       where: {
-        vendorName: { equals: input.vendorName, mode: "insensitive" },
+        vendorName: equalsCI(input.vendorName),
         isDeleted: false,
         status: { in: ["APPROVED", "POSTED"] },
       },
