@@ -10,7 +10,10 @@ import type { VoucherStatus, VoucherType } from "@prisma/client";
 import { pdfRangeFileName, savePdfWithFolderMemory } from "@/components/vouchers/save-pdf";
 
 function journalSeq(value: string) {
-  const match = value.split("#DEL#")[0]?.trim().match(/(\d+)\s*$/);
+  const match = value
+    .split("#DEL#")[0]
+    ?.trim()
+    .match(/^(?:JV-)?(\d+)/i);
   if (!match) return 0;
   const n = Number(match[1]);
   return Number.isFinite(n) ? n : 0;

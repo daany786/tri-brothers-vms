@@ -50,6 +50,15 @@ export const voucherFormSchema = z
     submitForApproval: z.boolean().optional().default(false),
   })
   .superRefine((data, ctx) => {
+    const journal = data.journalNumber?.trim();
+    if (journal && !/^(?:JV-)?\d+\s*[-–]?\s*[A-Za-z]*$/i.test(journal)) {
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "Journal number must be digits, optionally followed by letters (e.g. 000123 or 000123A)",
+        path: ["journalNumber"],
+      });
+    }
     const filled = data.entries.filter(
       (e) => e.accountName.trim() && (e.debit > 0 || e.credit > 0),
     );

@@ -8,16 +8,35 @@ export function formatJournalNumber(
   _prefix: string,
   sequence: number,
   padding: number,
+  suffix = "",
 ) {
-  return String(sequence).padStart(padding, "0");
+  const base = String(sequence).padStart(padding, "0");
+  const cleanSuffix = suffix.trim().toUpperCase();
+  return cleanSuffix ? `${base}${cleanSuffix}` : base;
+}
+
+/** Number first, optional letters after (123A / 123-A / 123 - A). */
+export function parseJournalParts(value: string): {
+  sequence: number;
+  suffix: string;
+} | null {
+  const live = value.split("#DEL#")[0]?.trim() ?? "";
+  if (!live) return null;
+  const match = live.match(/^(?:JV-)?(\d+)\s*[-–]?\s*([A-Za-z]*)$/i);
+  if (!match) return null;
+  const sequence = Number(match[1]);
+  if (!Number.isFinite(sequence)) return null;
+  return { sequence, suffix: (match[2] ?? "").toUpperCase() };
 }
 
 export function parseJournalSequence(value: string): number | null {
-  const live = value.split("#DEL#")[0]?.trim() ?? "";
-  const match = live.match(/(\d+)\s*$/);
-  if (!match) return null;
-  const n = Number(match[1]);
-  return Number.isFinite(n) ? n : null;
+  return parseJournalParts(value)?.sequence ?? null;
+}
+
+export function normalizeJournalNumber(value: string, padding: number) {
+  const parts = parseJournalParts(value);
+  if (!parts) return null;
+  return formatJournalNumber("", parts.sequence, padding, parts.suffix);
 }
 
 export function releasedJournalNumber(journalNumber: string, id: string) {
@@ -54,13 +73,16 @@ async function journalNumberTaken(
   journalNumber: string,
   excludeId?: string,
 ) {
-  const seq = parseJournalSequence(journalNumber);
+  const parts = parseJournalParts(journalNumber);
   const alts = new Set([journalNumber]);
-  if (seq != null) {
-    alts.add(String(seq));
-    alts.add(`JV-${journalNumber}`);
-    alts.add(`JV-${String(seq).padStart(6, "0")}`);
+  if (parts && !parts.suffix) {
+    // Plain numbers: 123 and 000123 are the same voucher number.
+    alts.add(String(parts.sequence));
+    alts.add(String(parts.sequence).padStart(6, "0"));
+    alts.add(`JV-${String(parts.sequence)}`);
+    alts.add(`JV-${String(parts.sequence).padStart(6, "0")}`);
   }
+  // Suffixed numbers (123A) only clash with the same full number, not with 123.
   return db.voucher.findFirst({
     where: {
       isDeleted: false,
@@ -94,8 +116,9 @@ export async function syncNextJournalSequence(db: Db = prisma) {
   });
   let max = 0;
   for (const row of rows) {
-    const seq = parseJournalSequence(row.journalNumber);
-    if (seq != null && seq > max) max = seq;
+    const parts = parseJournalParts(row.journalNumber);
+    // Highlighted numbers with letters (000123A) do not move the daily sequence.
+    if (parts && !parts.suffix && parts.sequence > max) max = parts.sequence;
   }
   const next = max + 1;
   await db.appSettings.update({
@@ -132,41 +155,39 @@ export async function resolveJournalNumber(
   );
 
   let journalNumber: string;
-  const seqFromInput = trimmed ? parseJournalSequence(trimmed) : null;
-  const normalized =
-    seqFromInput != null
-      ? formatJournalNumber(
-          settings.journalPrefix,
-          seqFromInput,
-          settings.journalPadding,
-        )
-      : "";
+  const normalized = trimmed
+    ? normalizeJournalNumber(trimmed, settings.journalPadding)
+    : null;
+
+  if (trimmed && !normalized) {
+    throw new Error(
+      "Journal number must be digits, optionally followed by letters (e.g. 000123 or 000123A)",
+    );
+  }
 
   if (!normalized && excludeId) {
     const existing = await db.voucher.findUnique({ where: { id: excludeId } });
     if (!existing) throw new Error("Voucher not found");
     journalNumber = existing.journalNumber;
+  } else if (!normalized || normalized === autoNumber) {
+    journalNumber = await allocateUnusedJournalNumber(db, excludeId);
   } else {
-    const useCustom = Boolean(normalized) && normalized !== autoNumber;
-
-    if (useCustom) {
-      const clash = await journalNumberTaken(db, normalized, excludeId);
-      if (clash) {
-        throw new Error(`Journal number ${normalized} is already used`);
-      }
-      journalNumber = normalized;
-    } else {
-      journalNumber = await allocateUnusedJournalNumber(db, excludeId);
+    const clash = await journalNumberTaken(db, normalized, excludeId);
+    if (clash) {
+      throw new Error(`Journal number ${normalized} is already used`);
     }
+    journalNumber = normalized;
   }
 
-  const seq = parseJournalSequence(journalNumber);
+  const parts = parseJournalParts(journalNumber);
   const latest =
     (await db.appSettings.findUnique({ where: { id: "default" } })) ?? settings;
-  if (seq != null && seq + 1 > latest.nextJournalSequence) {
+  // Only plain daily numbers advance the automatic sequence.
+  // Highlighted numbers like 000123A do not skip the next daily voucher.
+  if (parts && !parts.suffix && parts.sequence + 1 > latest.nextJournalSequence) {
     await db.appSettings.update({
       where: { id: "default" },
-      data: { nextJournalSequence: seq + 1 },
+      data: { nextJournalSequence: parts.sequence + 1 },
     });
   }
 

@@ -412,7 +412,8 @@ export function VoucherEditor({
             onChange={(e) => setJournalNumber(e.target.value)}
           />
           <p className="mt-1 text-[11px] text-muted-foreground">
-            Numbers only. The next voucher continues from this number.
+            Daily vouchers use numbers. For highlighted entries you can add
+            letters after the number (e.g. 000123A).
           </p>
         </div>
         <div>
